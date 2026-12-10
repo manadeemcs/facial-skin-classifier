@@ -12,40 +12,82 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from skinproj import DISCLAIMER                                   # noqa: E402
 from skinproj.inference import SkinPredictor, available_models   # noqa: E402
 
-EXPORT = Path(os.environ.get("SKIN_EXPORT_DIR", "exports"))
-st.set_page_config(page_title="Skin Disease Classifier", page_icon="🩺", layout="wide")
-st.title("🩺 Skin Disease Classifier")
-st.caption("Educational prototype only — not a medical diagnosis.")
+from huggingface_hub import snapshot_download
 
-st.warning(DISCLAIMER)
+MODEL_REPO = "manadeem/facial-skin-classifier-models"
 
-@st.cache_resource
-def get_predictor(model_name):
-    return SkinPredictor(model_name=model_name)
+MODEL_DIR = snapshot_download(
+    repo_id=MODEL_REPO,
+    repo_type="model"
+)
 
-models = available_models()
-model_name = st.sidebar.selectbox("Select model", models)
-predictor = get_predictor(model_name)
+EXPORT = Path(MODEL_DIR) / "export"
 
-uploaded = st.file_uploader("Upload a skin image", type=["jpg", "jpeg", "png"])
+st.set_page_config(page_title="Facial skin condition classifier (educational)", layout="wide")
+st.title("Facial skin condition classifier")
+st.error("**Educational deep-learning / computer-vision project.** " + DISCLAIMER)
 
-if uploaded:
-    image = Image.open(uploaded).convert("RGB")
-    st.image(image, caption="Uploaded image", use_container_width=True)
 
-    if st.button("Predict"):
-        with st.spinner("Analyzing image..."):
-            result = predictor.predict(image)
+@st.cache_resource(show_spinner="Loading model ...")
+def load_predictor(name: str) -> SkinPredictor:
+    return SkinPredictor(EXPORT / name)
 
-        st.subheader("Prediction Result")
-        st.success(f"Predicted class: {result['class_name']}")
-        st.metric("Confidence", f"{result['confidence']:.2%}")
 
-        st.subheader("Class probabilities")
-        probs = pd.DataFrame({
-            "Class": list(result["probabilities"].keys()),
-            "Probability": list(result["probabilities"].values())
-        })
-        st.bar_chart(probs.set_index("Class"))
+models = available_models(EXPORT)
+if not models:
+    st.warning(f"No exported models found in `{EXPORT}`. Train the models with the notebook (it writes the "
+               "`export/` folder), then set the environment variable `SKIN_EXPORT_DIR` to that folder.")
+    st.stop()
 
-        st.info("This result is for educational purposes only and should not be used as a medical diagnosis.")
+default = (EXPORT / "default_model.txt").read_text().strip() if (EXPORT / "default_model.txt").exists() else models[0]
+with st.sidebar:
+    st.header("Settings")
+    name = st.selectbox("Model", models, index=models.index(default) if default in models else 0)
+    predictor = load_predictor(name)
+    thr = st.slider("Confidence threshold", 0.0, 1.0, float(predictor.threshold), 0.01,
+                    help="Predictions whose top probability is below this value are flagged as uncertain.")
+    show_cam = st.checkbox("Show Grad-CAM", value=True)
+    st.caption(f"Temperature (fitted on validation data): {predictor.temperature:.3f}")
+    st.caption("Probabilities are calibrated on validation data, but a high probability is NOT a guarantee that the "
+               "prediction is correct.")
+
+tab_up, tab_cam = st.tabs(["Upload photo", "Use camera"])
+with tab_up:
+    up = st.file_uploader("Face photo or close-up skin photo", type=["jpg", "jpeg", "png", "bmp", "webp"])
+with tab_cam:
+    cam = st.camera_input("Take a photo")
+src = up or cam
+
+if src is not None:
+    try:
+        img = Image.open(src)
+        img.load()
+    except Exception as e:
+        st.error(f"Could not read the image: {e}")
+        st.stop()
+    res = predictor.predict(img, threshold=thr)
+    v = res["validation"]
+    c1, c2 = st.columns([1, 1])
+    with c1:
+        st.image(img, caption=f"Input ({v['image_type'].replace('_', ' ')})", use_container_width=True)
+        for e in v["errors"]:
+            st.error(e)
+        for w in v["warnings"]:
+            st.info(w)
+    with c2:
+        if res["uncertain"]:
+            st.warning("**Uncertain prediction** - " + "; ".join(res["uncertainty_reasons"] or ["see warnings"]) +
+                       ". Do not rely on this result.")
+        st.subheader(f"Top prediction: {res['predicted_class'].replace('_', ' ')}  ({res['confidence']:.1%})")
+        df = pd.DataFrame({"class": [c.replace("_", " ") for c in res["probabilities"]],
+                           "probability": list(res["probabilities"].values())}).set_index("class")
+        st.bar_chart(df)
+        st.caption("All six class probabilities are shown. Clear Skin means: no clearly visible instance of the "
+                   "five target conditions.")
+        if show_cam and v["usable"]:
+            overlay, _, cls = predictor.gradcam(img)
+            st.image(overlay, caption=f"Grad-CAM for '{predictor.class_names[cls]}' (regions that influenced the model; "
+                                      "not a lesion segmentation)", use_container_width=True)
+    st.info(res["note"])
+else:
+    st.write("Upload a clear, well-lit, full-face photograph or a close-up of the skin area.")
