@@ -1,0 +1,16 @@
+{
+  "model_name": "mobilenetv2",
+  "class_names": [
+    "Acne",
+    "Blackheads",
+    "Dark_Spots",
+    "Pores",
+    "Wrinkles",
+    "Clear_Skin"
+  ],
+  "image_size": 224,
+  "temperature": 1.217361445350246,
+  "confidence_threshold": 0.6,
+  "disclaimer": "Educational deep learning / computer vision project. Predictions are NOT medical diagnoses and must not replace professional dermatological assessment.",
+  "selected_by_validation": false
+}

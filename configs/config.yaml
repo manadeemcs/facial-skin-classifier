@@ -1,0 +1,88 @@
+# Facial skin condition classification - EDUCATIONAL project, not a medical device.
+seed: 42
+image_size: 224
+classes: [Acne, Blackheads, Dark_Spots, Pores, Wrinkles, Clear_Skin]
+clear_class: Clear_Skin
+
+paths:
+  drive_root: /content/drive/MyDrive/skin_project   # persistent (Google Drive)
+  work_root: /content/skin_work                     # local fast disk (extracted images, cache)
+
+kaggle:
+  conditions: ahmedismaiil/skin-issues-version-2-dataset-balanced   # Dataset 1: five conditions (training)
+  external: shijo96john/facial-skin-acne-pigmentation-pores-wrinkles # Dataset 2: external testing only
+  skintype: muttaqin1113/faceskintype                               # Dataset 3: Clear Skin candidates
+
+# Normalised label (lower-case, alphanumerics only) -> target class.  Anything not listed is REPORTED, never silently dropped.
+label_maps:
+  conditions:
+    acne: Acne
+    blackhead: Blackheads
+    blackheads: Blackheads
+    darkspot: Dark_Spots
+    darkspots: Dark_Spots
+    pore: Pores
+    pores: Pores
+    enlargedpores: Pores        # Pores = visibly enlarged / prominent pores
+    wrinkle: Wrinkles
+    wrinkles: Wrinkles
+
+# Dataset 3: ONLY these raw labels are Clear-Skin *candidates*. "Normal skin type" != Clear Skin until verified.
+clear_source_labels: [normal, normalskin]
+
+# Dataset 2 (external). Pigmentation is deliberately NOT mapped to Dark_Spots.
+# 'verified' is never read from this file: an external class is evaluated only if it is signed off in
+# <artifacts>/external_mapping_signoff.json (written by the notebook sign-off cell after the sample grids were inspected).
+external_mapping:
+  acne: {target: Acne, note: "Acne annotations may mix lesion types; inspect grid before sign-off."}
+  pores: {target: Pores, note: "Must show visibly enlarged/prominent pores."}
+  wrinkles: {target: Wrinkles, note: "Inspect grid before sign-off."}
+  pigmentation: {target: null, note: "Not equivalent to Dark_Spots; unmapped by policy."}
+
+qc:
+  min_side: 64
+  blur_min: 5.0            # Laplacian variance at <=256px; deliberately lenient (smooth skin is legitimately low)
+  brightness_range: [20, 240]
+  contrast_min: 6.0
+  analysis_side: 256
+  workers: 8
+  multilabel_warn_fraction: 0.05   # above this share of multi-label images -> recommend multilabel formulation
+
+clear_skin:
+  min_skin_frac: 0.35
+  min_side: 96
+  screen_with_condition_model: true
+  screen_epochs: 4
+  screen_reject_prob: 0.95       # candidate rejected if the 5-condition screen model is this confident
+  screen_max_reject_fraction: 0.5 # if more is flagged the screen is deemed unreliable (domain shift) and NOT used to reject
+  contact_sheet_n: 64
+
+dedup:
+  phash_threshold: 8             # Hamming distance (64-bit pHash), compared over 8 flips/rotations
+  thumb_corr_min: 0.85           # confirmation by 16x16 thumbnail correlation
+  dihedral_invariant: true
+  embedding_groups: true         # proxy for same-subject/same-session leakage (ImageNet embeddings)
+  embedding_cosine: 0.96
+  embedding_max_group_fraction: 0.05
+  subject_id_regex: null         # e.g. "^(?P<sid>[A-Za-z0-9]+)_" if filenames carry subject ids
+
+split:
+  n_folds: 7                     # test = fold0 (~14%), val = fold1 (~14%), train = remaining
+  min_per_class_per_split: 5
+
+train:
+  pretrained: true
+  batch_size: 32
+  mixed_precision: auto
+  deterministic_ops: false       # true = reproducible kernels but slower
+  custom_cnn: {epochs: 40, lr: 0.001, patience: 8}
+  mobilenetv2: {head_epochs: 10, finetune_epochs: 20, head_lr: 0.001, finetune_lr: 0.00001, unfreeze_last: 40, patience: 6}
+  resnet50:    {head_epochs: 10, finetune_epochs: 20, head_lr: 0.001, finetune_lr: 0.00001, unfreeze_last: 40, patience: 6}
+  models: [custom_cnn, mobilenetv2, resnet50]
+
+inference:
+  confidence_threshold: 0.60     # below -> uncertainty warning (configurable in the app)
+  min_side: 64
+
+gradcam:
+  per_class: 2

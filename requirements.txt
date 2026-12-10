@@ -1,0 +1,13 @@
+tensorflow>=2.16
+keras>=3.0
+numpy
+pandas
+scipy
+scikit-learn
+opencv-python-headless
+Pillow
+matplotlib
+PyYAML
+tqdm
+kaggle
+streamlit>=1.35
