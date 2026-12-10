@@ -12,7 +12,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from skinproj import DISCLAIMER                                   # noqa: E402
 from skinproj.inference import SkinPredictor, available_models   # noqa: E402
 
-EXPORT = Path(os.environ.get("SKIN_EXPORT_DIR", Path(__file__).resolve().parent.parent / "export"))
+from huggingface_hub import snapshot_download
+
+MODEL_REPO = "manadeem/facial-skin-classifier-models"
+
+MODEL_DIR = snapshot_download(
+    repo_id=MODEL_REPO,
+    repo_type="model"
+)
+
+EXPORT = Path(MODEL_DIR) / "export"
 
 st.set_page_config(page_title="Facial skin condition classifier (educational)", layout="wide")
 st.title("Facial skin condition classifier")
